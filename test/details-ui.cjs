@@ -1,0 +1,117 @@
+const {app, BrowserWindow, ipcMain} = require('electron');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const profile = fs.mkdtempSync('/private/tmp/relay-details-');
+app.setPath('userData', profile);
+const agents = [
+  {id:'lead',name:'项目协调',role:'拆解任务，协调项目进度',engine:'codex',portrait:'sage'},
+  {id:'review',name:'方案审阅',role:'检查边界与实现方案',engine:'antigravity',portrait:'iris'},
+];
+const project = {id:'project',name:'Relay 工作台',cwd:'/private/tmp',members:['lead','review'],leader:'lead'};
+const snapshot = {
+  agents, projects:[project], messages:[], memories:[
+    {id:'memory',project:'project',title:'共同的项目约定',detail:'关键结论经确认后保存，后续任务共享。'},
+  ], runs:[], approvals:[],
+};
+const requests = [];
+let window;
+
+async function evaluate(code) {
+  return window.webContents.executeJavaScript(code);
+}
+async function until(code) {
+  const end = Date.now() + 2000;
+  while (Date.now() < end) {
+    if (await evaluate(code)) return;
+    await new Promise(resolve => setTimeout(resolve,20));
+  }
+  throw new Error('UI condition timed out: '+code);
+}
+async function click(selector) {
+  await evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
+}
+
+app.whenReady().then(async () => {
+  ipcMain.handle('relay:snapshot', () => snapshot);
+  let inventory = [{engine:'codex',path:'/bin/codex',version:'1.2.3'},
+    {engine:'hermes',path:'/bin/hermes',error:'ACP 自检未通过'}, {engine:'pi'}];
+  let guide;
+  ipcMain.handle('relay:engines', () => inventory);
+  ipcMain.handle('relay:openGuide', (_event,id) => {guide=id;});
+  ipcMain.handle('relay:inspect', (_event,agent,chat,cwd) => new Promise((resolve,reject) => {
+    requests.push({agent,chat,cwd,resolve,reject});
+  }));
+  window = new BrowserWindow({
+    width:1280,height:840,show:false,
+    webPreferences:{preload:path.resolve('dist/main/preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true},
+  });
+  await window.loadFile(path.resolve('dist/renderer/index.html'));
+  await until("document.querySelectorAll('.sidebar .nav').length === 3");
+  await click('.sidebar .nav');
+  await until("document.querySelector('.engine-entry')?.textContent.includes('已检测到 2 个')");
+  assert.equal(await evaluate("document.querySelector('.sidebar').textContent.includes('ACP 自检未通过')"),false);
+  await new Promise(resolve=>setTimeout(resolve,150));
+  fs.writeFileSync('/private/tmp/relay-engine-sidebar.png',(await window.webContents.capturePage()).toPNG());
+  await click('.engine-entry');
+  await until("document.querySelector('dialog').textContent.includes('ACP 自检未通过')");
+  assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('1.2.3')"));
+  assert.equal(await evaluate("document.querySelector('dialog details').open"),false);
+  await new Promise(resolve=>setTimeout(resolve,150));
+  fs.writeFileSync('/private/tmp/relay-engine-dialog.png',(await window.webContents.capturePage()).toPNG());
+  await click('dialog summary');
+  await click('[aria-label="Pi 安装说明"]');
+  assert.equal(guide,'pi');
+  inventory=[{engine:'pi'}];
+  await click('[aria-label="刷新引擎"]');
+  await until("document.querySelector('dialog').textContent.includes('未检测到本机引擎')");
+  await click('[aria-label="关闭对话框"]');
+  await until("document.querySelector('.engine-entry').textContent.includes('已检测到 0 个')");
+  await click('.sidebar .nav');
+  await until("document.querySelectorAll('.panel .nav').length === 2");
+  const started = Date.now();
+  await click('.panel .nav');
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.ok(await evaluate("!!document.querySelector('dialog')"), 'Details must open before engine inspection resolves');
+  const openMs = Date.now() - started;
+  await until("!!document.querySelector('[role=status]')");
+  await click('[aria-label="关闭对话框"]');
+  requests[0].resolve({account:'ready',capabilities:[{group:'Skill',name:'部署检查',status:'可用 · project'}]});
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.equal(await evaluate("!!document.querySelector('dialog')"),false,'Late response must not reopen details');
+  await click('.panel .nav');
+  await until("document.querySelector('dialog').textContent.includes('部署检查')");
+  assert.equal(requests.length,1,'Reopening recent details must reuse the result');
+  await click('[aria-label="刷新能力"]');
+  await until("document.querySelector('[aria-label=刷新能力]').disabled");
+  assert.equal(requests.length,2);
+  await click('[aria-label="关闭对话框"]');
+  await click('.panel .nav');
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.equal(requests.length,2,'Reopening during refresh must share the in-flight request');
+  requests[1].reject(new Error('测试连接失败'));
+  await until("document.querySelector('dialog').textContent.includes('测试连接失败')");
+  await click('[aria-label="刷新能力"]');
+  await new Promise(resolve => setTimeout(resolve,100));
+  requests[2].resolve({account:'ready',capabilities:[{group:'Skill',name:'最新能力',status:'可用 · project'}]});
+  await until("document.querySelector('dialog').textContent.includes('最新能力')");
+  fs.writeFileSync('/private/tmp/relay-details-after.png',(await window.webContents.capturePage()).toPNG());
+  await click('[aria-label="关闭对话框"]');
+  await click('.panel .nav:nth-of-type(2)');
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.equal(requests[3].agent,'review','Another agent must have separate inspection state');
+  await click('[aria-label="关闭对话框"]');
+  await click('[aria-label="新建项目群"]');
+  requests[3].resolve({account:'unknown',capabilities:[]});
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('新项目群')"),'Late details must not replace another dialog');
+  await click('[aria-label="关闭对话框"]');
+  window.setSize(880,680);
+  await new Promise(resolve => setTimeout(resolve,100));
+  assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Minimum width must fit');
+  fs.writeFileSync('/private/tmp/relay-layout-after.png',(await window.webContents.capturePage()).toPNG());
+  console.log(JSON.stringify({openMs,checks:'engine count, grouped inventory, install guide, refresh to empty, immediate open, cache, refresh, coalescing, error retry, stale response, minimum width'}));
+  app.quit();
+}).catch(error => {console.error(error);app.exit(1);});
+app.on('will-quit',() => fs.rmSync(profile,{recursive:true,force:true}));

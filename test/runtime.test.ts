@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Adapter, Engine } from '../desktop/main/contracts.ts';
+import { Store } from '../desktop/main/store.ts';
+import { Runtime } from '../desktop/main/runtime.ts';
+
+test('a project handoff uses the same directory and resumes the recipient after reopening SQLite', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'relay-test-'));
+  const filename = join(directory, 'relay.sqlite');
+  const calls: Array<{engine: Engine; cwd: string; resume?: string; prompt: string}> = [];
+  const adapter: Adapter = {
+    async run(context) {
+      calls.push({engine: context.engine, cwd: context.cwd, resume: context.resume, prompt: context.prompt});
+      context.session('session-' + context.engine);
+      context.text('result');
+      return 'completed';
+    },
+    async inspect() { return { account: 'ready', capabilities: [] }; },
+  };
+  let store = new Store(filename);
+  try {
+    let runtime = new Runtime(store, () => {}, () => adapter);
+    const lead = runtime.saveAgent({name:'Leader', role:'Plan', engine:'codex', portrait:'sage'});
+    const review = runtime.saveAgent({name:'Review', role:'Review', engine:'antigravity', portrait:'iris'});
+    const chat = runtime.saveProject({name:'Project', cwd:directory, members:[lead.id, review.id], leader:lead.id});
+    const first = runtime.send({chat:chat.id, text:'Inspect requirements'});
+    await first.done;
+    const answer = store.snapshot().messages.find(message => message.kind === 'agent')!;
+    await runtime.handoff({chat:chat.id, source:answer.id, target:review.id, text:'Check the analysis'}).done;
+    assert.deepEqual(calls.map(({engine, cwd}) => [engine, cwd]), [['codex', chat.cwd], ['antigravity', chat.cwd]]);
+    assert.match(calls[1].prompt, /Inspect requirements/);
+    assert.match(calls[1].prompt, /result/);
+    store.close();
+    store = new Store(filename);
+    runtime = new Runtime(store, () => {}, () => adapter);
+    await runtime.send({chat:chat.id, target:review.id, text:'Continue'}).done;
+    assert.equal(calls[2].resume, 'session-antigravity');
+    assert.ok(store.snapshot().messages.some(message => message.kind === 'handoff'));
+  } finally {
+    store.close();
+    rmSync(directory, {recursive:true, force:true});
+  }
+});
+
+test('cancelling a project turn persists its partial reply and releases the chat', async () => {
+  const adapter: Adapter = {
+    async run(context) {
+      context.text('partial');
+      await new Promise<void>(resolve => context.signal.addEventListener('abort', () => resolve(), {once:true}));
+      return 'cancelled';
+    },
+    async inspect() { return {account:'ready', capabilities:[]}; },
+  };
+  const store = new Store(':memory:');
+  try {
+    const runtime = new Runtime(store, () => {}, () => adapter);
+    const lead = runtime.saveAgent({name:'Leader', role:'Plan', engine:'codex', portrait:'sage'});
+    const chat = runtime.saveProject({name:'Project', cwd:tmpdir(), members:[lead.id], leader:lead.id});
+    const run = runtime.send({chat:chat.id, text:'Inspect'});
+    assert.throws(() => runtime.send({chat:chat.id, text:'Parallel'}), /运行/);
+    await Promise.resolve();
+
+    runtime.cancel(chat.id);
+    await run.done;
+    assert.equal(store.snapshot().runs[0].status, 'cancelled');
+    assert.ok(store.snapshot().messages.some(message => message.text === 'partial'));
+    assert.equal(runtime.pending().length, 0);
+  } finally {
+    store.close();
+  }
+});
+
+test('cancelling removes pending approval and resolves the waiting adapter', async () => {
+  const store = new Store(':memory:');
+  let entered!: () => void;
+  const waiting = new Promise<void>(resolve => {entered=resolve;});
+  let selected: string | undefined;
+  const adapter: Adapter = {
+    async inspect() {return {account:'ready',capabilities:[]};},
+    async run(context) {
+      const decision = context.approve({title:'Command',detail:'pwd',options:[{id:'allow',label:'Allow'}]},context.signal);
+      entered();
+      selected = await decision;
+      return context.signal.aborted ? 'cancelled':'completed';
+    },
+  };
+  try {
+    const runtime = new Runtime(store,()=>{},()=>adapter);
+    const agent = runtime.saveAgent({name:'Dev',role:'Implement',engine:'codex',portrait:'sage'});
+    const project = runtime.saveProject({name:'Test',cwd:tmpdir(),members:[agent.id],leader:agent.id});
+    const execution = runtime.send({chat:project.id,text:'Work'});
+    await waiting;
+    assert.equal(runtime.pending().length,1);
+    runtime.cancel(project.id);
+    await execution.done;
+    assert.equal(selected,undefined);
+    assert.equal(runtime.pending().length,0);
+    assert.equal(store.snapshot().runs[0].status,'cancelled');
+  } finally {store.close();}
+});
+
+test('typed mentions route to the named member and project memory enters the prompt', async () => {
+  const store = new Store(':memory:');
+  let received = '';
+  const adapter:Adapter = {
+    async inspect() {return {account:'ready',capabilities:[]};},
+    async run(context) {received=context.prompt;context.text('done');return 'completed';},
+  };
+  try {
+    const runtime = new Runtime(store,()=>{},()=>adapter);
+    const lead=runtime.saveAgent({name:'Lead',role:'Coordinate',engine:'codex',portrait:'sage'});
+    const review=runtime.saveAgent({name:'Review',role:'Review',engine:'antigravity',portrait:'iris'});
+    const project=runtime.saveProject({name:'Test',cwd:tmpdir(),members:[lead.id,review.id],leader:lead.id});
+    runtime.saveMemory({project:project.id,title:'Database',detail:'Preserve existing volumes'});
+    await runtime.send({chat:project.id,text:'@Review（Antigravity） Check this'}).done;
+    assert.equal(store.snapshot().runs[0].agent,review.id);
+    assert.match(received,/Preserve existing volumes/);
+    assert.match(received,/Check this/);
+    assert.throws(()=>runtime.handoff({chat:project.id,source:'missing',target:lead.id,text:'Review'}),/已完成回复/);
+  } finally {store.close();}
+});
