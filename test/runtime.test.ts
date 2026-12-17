@@ -122,3 +122,29 @@ test('typed mentions route to the named member and project memory enters the pro
     assert.throws(()=>runtime.handoff({chat:project.id,source:'missing',target:lead.id,text:'Review'}),/已完成回复/);
   } finally {store.close();}
 });
+
+test('a late completed reply keeps an already cancelled run cancelled', async () => {
+  const store = new Store(':memory:');
+  let finish!: () => void;
+  const reply = new Promise<void>(resolve => {finish = resolve;});
+  const adapter: Adapter = {
+    async inspect() {return {account:'ready',capabilities:[]};},
+    async run(context) {
+      context.text('partial output');
+      await reply;
+      return 'completed';
+    },
+  };
+  try {
+    const runtime = new Runtime(store, () => {}, () => adapter);
+    const agent = runtime.saveAgent({name:'Dev',role:'Implement',engine:'codex',portrait:'sage'});
+    const chat = 'dm:' + agent.id;
+    const run = runtime.send({chat,cwd:tmpdir(),text:'Work'});
+    await Promise.resolve();
+    runtime.cancel(chat);
+    finish();
+    await run.done;
+    assert.equal(store.snapshot().runs[0].status, 'cancelled');
+    assert.ok(store.snapshot().messages.some(message => message.text === 'partial output'));
+  } finally {store.close();}
+});
