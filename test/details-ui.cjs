@@ -2,16 +2,14 @@ const {app, BrowserWindow, ipcMain} = require('electron');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const os = require('node:os');
 
-const tempDir = os.tmpdir();
-const profile = fs.mkdtempSync(path.join(tempDir, 'relay-details-'));
+const profile = fs.mkdtempSync('/private/tmp/relay-details-');
 app.setPath('userData', profile);
 const agents = [
   {id:'lead',name:'项目协调',role:'拆解任务，协调项目进度',engine:'codex',portrait:'sage'},
   {id:'review',name:'方案审阅',role:'检查边界与实现方案',engine:'antigravity',portrait:'iris'},
 ];
-const project = {id:'project',name:'Relay 工作台',cwd:profile,members:['lead','review'],leader:'lead'};
+const project = {id:'project',name:'Relay 工作台',cwd:'/private/tmp',members:['lead','review'],leader:'lead'};
 const snapshot = {
   agents, projects:[project], messages:[], memories:[
     {id:'memory',project:'project',title:'共同的项目约定',detail:'关键结论经确认后保存，后续任务共享。'},
@@ -55,13 +53,13 @@ app.whenReady().then(async () => {
   await until("document.querySelector('.engine-entry')?.textContent.includes('已检测到 2 个')");
   assert.equal(await evaluate("document.querySelector('.sidebar').textContent.includes('ACP 自检未通过')"),false);
   await new Promise(resolve=>setTimeout(resolve,150));
-  fs.writeFileSync(path.join(tempDir, 'relay-engine-sidebar.png'),(await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync('/private/tmp/relay-engine-sidebar.png',(await window.webContents.capturePage()).toPNG());
   await click('.engine-entry');
   await until("document.querySelector('dialog').textContent.includes('ACP 自检未通过')");
   assert.ok(await evaluate("document.querySelector('dialog').textContent.includes('1.2.3')"));
   assert.equal(await evaluate("document.querySelector('dialog details').open"),false);
   await new Promise(resolve=>setTimeout(resolve,150));
-  fs.writeFileSync(path.join(tempDir, 'relay-engine-dialog.png'),(await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync('/private/tmp/relay-engine-dialog.png',(await window.webContents.capturePage()).toPNG());
   await click('dialog summary');
   await click('[aria-label="Pi 安装说明"]');
   assert.equal(guide,'pi');
@@ -98,7 +96,7 @@ app.whenReady().then(async () => {
   await new Promise(resolve => setTimeout(resolve,100));
   requests[2].resolve({account:'ready',capabilities:[{group:'Skill',name:'最新能力',status:'可用 · project'}]});
   await until("document.querySelector('dialog').textContent.includes('最新能力')");
-  fs.writeFileSync(path.join(tempDir, 'relay-details-after.png'),(await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync('/private/tmp/relay-details-after.png',(await window.webContents.capturePage()).toPNG());
   await click('[aria-label="关闭对话框"]');
   await click('.panel .nav:nth-of-type(2)');
   await new Promise(resolve => setTimeout(resolve,100));
@@ -112,7 +110,7 @@ app.whenReady().then(async () => {
   window.setSize(880,680);
   await new Promise(resolve => setTimeout(resolve,100));
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Minimum width must fit');
-  fs.writeFileSync(path.join(tempDir, 'relay-layout-after.png'),(await window.webContents.capturePage()).toPNG());
+  fs.writeFileSync('/private/tmp/relay-layout-after.png',(await window.webContents.capturePage()).toPNG());
   console.log(JSON.stringify({openMs,checks:'engine count, grouped inventory, install guide, refresh to empty, immediate open, cache, refresh, coalescing, error retry, stale response, minimum width'}));
   app.quit();
 }).catch(error => {console.error(error);app.exit(1);});
