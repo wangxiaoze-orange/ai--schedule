@@ -25,11 +25,17 @@ function App() {
   const [paths,setPaths] = useState<Record<string,string>>(() => {
     try {return JSON.parse(localStorage.getItem('relay-paths') ?? '{}');} catch {return {};}
   });
-  const [draft,setDraft] = useState('');
-  const draftRevision = useRef(0);
-  function updateDraft(text:string) {
-    draftRevision.current++;
-    setDraft(text);
+  const [drafts,setDrafts] = useState<Record<string,string>>({});
+  const draft = drafts[active] ?? '';
+  const draftRevisions = useRef(new Map<string,number>());
+  function updateDraft(chat:string,text:string) {
+    draftRevisions.current.set(chat,(draftRevisions.current.get(chat) ?? 0)+1);
+    setDrafts(current => {
+      const next = {...current};
+      if (text) next[chat] = text;
+      else delete next[chat];
+      return next;
+    });
   }
   const [target,setTarget] = useState('');
   const [error,setError] = useState('');
@@ -58,7 +64,7 @@ function App() {
   },[]);
   useEffect(() => {bottom.current?.scrollIntoView({block:'end'});},[active,messages.length,messages.at(-1)?.text]);
   function select(id:string) {
-    setActive(id);localStorage.setItem('relay-active',id);updateDraft('');setTarget('');
+    setActive(id);localStorage.setItem('relay-active',id);setTarget('');
   }
   async function chooseDirectory() {
     await act(async () => {
@@ -99,8 +105,8 @@ function App() {
     setSending(true);
     await act(() => sendWithDraftGuard(
       () => api.send({chat:active,text:draft,target:target || undefined,cwd}),
-      () => draftRevision.current,
-      () => updateDraft(''),
+      () => draftRevisions.current.get(active) ?? 0,
+      () => updateDraft(active,''),
     ));
     setSending(false);
   }
@@ -151,7 +157,7 @@ function App() {
       {(project || dm) && <div className="composer-wrap">
         <button className="directory" title={cwd} onClick={() => project ? editProject(project) : void chooseDirectory()}><FolderOpen size={15}/>{cwd ?? '选择工作目录'}</button>
         <form className="composer" onSubmit={send}>
-          <textarea aria-label="输入消息" placeholder="给队友发消息…" value={draft} maxLength={12000} onChange={event => updateDraft(event.target.value)}
+          <textarea aria-label="输入消息" placeholder="给队友发消息…" value={draft} maxLength={12000} onChange={event => updateDraft(active,event.target.value)}
             onKeyDown={event => {if(event.key==='Enter'&&!event.shiftKey&&!event.nativeEvent.isComposing){event.preventDefault();if(draft.trim()&&cwd) void send(event);}}}/>
           <div className="composer-bottom"><select aria-label="选择收件人" value={target} onChange={event => setTarget(event.target.value)}>
             <option value="">{project?'由协调者接手':label(dm)}</option>

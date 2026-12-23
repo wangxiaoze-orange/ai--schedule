@@ -141,6 +141,31 @@ app.whenReady().then(async () => {
   window.webContents.send('relay:changed',snapshot);
   await until("document.querySelectorAll('.sidebar .approval-badge').length === 0");
   console.log('approval badges and clearance passed');
+  async function typeDraft(value) {
+    await evaluate(`(() => {const element = document.querySelector('textarea[aria-label="输入消息"]'); Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(element,${JSON.stringify(value)}); element.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+  }
+  const draftValue = () => evaluate(`document.querySelector('textarea[aria-label="输入消息"]').value`);
+  await click('.sidebar .nav');
+  await typeDraft('project unsent');
+  await click('.sidebar .nav:nth-of-type(2)');
+  await typeDraft('private unsent');
+  await click('.sidebar .nav');
+  assert.equal(await draftValue(),'project unsent');
+  await click('.sidebar .nav');
+  assert.equal(await draftValue(),'project unsent','Reselecting the same conversation retains the draft');
+  let finishSend;
+  ipcMain.handle('relay:send',()=>new Promise(resolve=>{finishSend=resolve;}));
+  await click('.composer button.primary');
+  await until("document.querySelector('.composer button.primary').textContent.includes('发送中')");
+  await click('.sidebar .nav:nth-of-type(2)');
+  assert.equal(await draftValue(),'private unsent');
+  await typeDraft('new private text');
+  finishSend();
+  await new Promise(resolve=>setTimeout(resolve,100));
+  assert.equal(await draftValue(),'new private text');
+  await click('.sidebar .nav');
+  assert.equal(await draftValue(),'');
+  console.log('conversation drafts and asynchronous send passed');
   app.quit();
 }).catch(error => {console.error(error);app.exit(1);});
 app.on('will-quit',() => fs.rmSync(profile,{recursive:true,force:true}));
