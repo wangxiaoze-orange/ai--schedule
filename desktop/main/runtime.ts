@@ -7,7 +7,7 @@ import {
   type Project, type ProjectInput, type Run, type SendInput,
 } from './contracts.ts';
 import type { Store } from './store.ts';
-import { handoffPacket } from './handoff.ts';
+import { handoffPacket, HANDOFF_EVIDENCE_LIMIT } from './handoff.ts';
 
 type Running = { controller: AbortController; done: Promise<void> };
 
@@ -125,9 +125,13 @@ export class Runtime {
       throw new Error('请选择该群另一位队友的已完成回复进行交接。');
     }
     const text = required(input.text, '交接说明', 12000);
+    if (input.evidence !== undefined && (typeof input.evidence !== 'string' || input.evidence.length > HANDOFF_EVIDENCE_LIMIT)) {
+      throw new Error(`关键证据最多 ${HANDOFF_EVIDENCE_LIMIT} 字。`);
+    }
+    const handoffEvidence = input.evidence?.trim() || undefined;
     return this.launch({
       chat: input.chat, agent, cwd: directory(project.cwd), project, request: run.request,
-      text: handoffPacket(run.request, source.text, text).text,
+      text: handoffPacket(run.request, source.text, text, handoffEvidence).text, handoffEvidence,
       record: {kind:'handoff', text, from: source.from, to: agent.id},
     });
   }
@@ -211,13 +215,13 @@ export class Runtime {
   }
 
   private launch(input: {
-    chat: string; agent: Agent; cwd: string; text: string; request: string; project?: Project;
+    chat: string; agent: Agent; cwd: string; text: string; request: string; project?: Project; handoffEvidence?: string;
     record: Pick<Message, 'kind' | 'text' | 'from' | 'to'>;
   }) {
     const { chat, agent, cwd } = input;
     const prompt = this.prompt(agent, input.text, input.project);
     const controller = new AbortController();
-    const run: Run = {id:randomUUID(), chat, agent:agent.id, status:'running', request:input.request};
+    const run: Run = {id:randomUUID(), chat, agent:agent.id, status:'running', request:input.request, handoffEvidence:input.handoffEvidence};
     const reply: Message = {id:randomUUID(), chat, time:Date.now(), kind:'agent', text:'', from:agent.id, run:run.id};
     this.store.transaction(() => {
       this.store.put('runs', run);

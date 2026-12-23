@@ -30,7 +30,7 @@ export type Capability = { group: 'Skill' | '插件' | 'MCP'; name: string; stat
 export type EngineInspection = { account: AccountState; capabilities: Capability[]; notes?: string[] };
 export type RunStatus = 'running' | 'completed' | 'cancelled' | 'failed' | 'interrupted';
 export type Run = {
-  id: string; chat: string; agent: string; status: RunStatus; request: string; progress?: string; error?: string;
+  id: string; chat: string; agent: string; status: RunStatus; request: string; progress?: string; error?: string; handoffEvidence?: string;
 };
 export type Approval = {
   id: string; chat: string; agent: string; title: string; detail: string;
@@ -44,7 +44,7 @@ export type AgentInput = Omit<Agent, 'id'> & { id?: string };
 export type ProjectInput = Omit<Project, 'id'> & { id?: string };
 export type MemoryInput = Omit<Memory, 'id'> & { id?: string };
 export type SendInput = { chat: string; text: string; target?: string; cwd?: string };
-export type HandoffInput = { chat: string; source: string; target: string; text: string };
+export type HandoffInput = { chat: string; source: string; target: string; text: string; evidence?: string };
 export type PermissionRequest = Pick<Approval, 'title' | 'detail' | 'options'>;
 export type RunContext = {
   engine: Engine; cwd: string; resume?: string; prompt: string; signal: AbortSignal;

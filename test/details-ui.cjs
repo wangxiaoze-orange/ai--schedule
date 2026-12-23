@@ -115,20 +115,35 @@ app.whenReady().then(async () => {
   fs.writeFileSync(path.join(tempDir, 'relay-layout-after.png'),(await window.webContents.capturePage()).toPNG());
   console.log(JSON.stringify({openMs,checks:'engine count, grouped inventory, install guide, refresh to empty, immediate open, cache, refresh, coalescing, error retry, stale response, minimum width'}));
   // Opening and dismissing a handoff must never launch a teammate.
-  let handoffs = 0;
-  ipcMain.handle('relay:handoff', () => {handoffs++;});
-  snapshot.runs.push({id:'completed-run',chat:project.id,agent:'lead',status:'completed',request:'原始验证任务'});
+  let handoffs = 0, handoffPayload;
+  ipcMain.handle('relay:handoff', (_event,input) => {handoffs++;handoffPayload=input;});
+  snapshot.runs.push({id:'completed-run',chat:project.id,agent:'lead',status:'completed',request:'原始验证任务',handoffEvidence:'Windows 已验证；macOS 未测试'});
   snapshot.messages.push({id:'long-reply',chat:project.id,kind:'agent',from:'lead',run:'completed-run',time:Date.now(),text:'被省略的证据'+ 'x'.repeat(12000)});
   window.webContents.send('relay:changed',snapshot);
   await until("Array.from(document.querySelectorAll('.message-actions button')).some(b=>b.textContent.includes('交接给队友'))");
   await evaluate("Array.from(document.querySelectorAll('.message-actions button')).find(b=>b.textContent.includes('交接给队友')).click()");
   await until("document.querySelector('dialog').textContent.includes('前文已省略')");
-  await click('dialog details summary');
-  assert.ok(await evaluate("document.querySelector('.handoff-preview').textContent.includes('原始验证任务')"));
-  assert.equal(await evaluate("document.querySelector('.handoff-preview').textContent.includes('被省略的证据')"),false);
+  await click('dialog details:last-of-type summary');
+  const preview = () => evaluate("document.querySelector('dialog details:last-of-type .handoff-preview').textContent");
+  assert.ok((await preview()).includes('原始验证任务'));
+  assert.equal((await preview()).includes('被省略的证据'),false);
+  assert.equal((await preview()).includes('Windows 已验证；macOS 未测试'),false);
+  await click('dialog details:first-of-type summary');
+  await click('dialog details:first-of-type button');
+  await until("document.querySelector('dialog details:last-of-type .handoff-preview').textContent.includes('Windows 已验证；macOS 未测试')");
+
   await click('[aria-label="关闭对话框"]');
   assert.equal(handoffs,0);
-  console.log('handoff preview and cancel passed');
+  await evaluate("Array.from(document.querySelectorAll('.message-actions button')).find(b=>b.textContent.includes('交接给队友')).click()");
+  await click('dialog details:first-of-type summary');
+  await click('dialog details:first-of-type button');
+  await evaluate("(() => {const e=document.querySelector('dialog textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(e,'继续验证');e.dispatchEvent(new Event('input',{bubbles:true}));})()");
+  await click('dialog button.primary');
+  await until("!document.querySelector('dialog')");
+  assert.equal(handoffs,1);
+  assert.equal(handoffPayload.evidence,'Windows 已验证；macOS 未测试');
+  assert.equal(handoffPayload.text,'继续验证');
+  console.log('handoff preview, explicit evidence and cancel passed');
   // Pending approval visibility must survive switching to another conversation.
   const makeApproval = (id,chat) => ({id,chat,agent:'lead',title:'Permission',detail:'Check',options:[{id:'allow',label:'Allow'}]});
   snapshot.approvals.push(makeApproval('a1',project.id),makeApproval('a2',project.id),makeApproval('a3','dm:review'));
