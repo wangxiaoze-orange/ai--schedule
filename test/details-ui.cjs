@@ -129,6 +129,18 @@ app.whenReady().then(async () => {
   await click('[aria-label="关闭对话框"]');
   assert.equal(handoffs,0);
   console.log('handoff preview and cancel passed');
+  // Pending approval visibility must survive switching to another conversation.
+  const makeApproval = (id,chat) => ({id,chat,agent:'lead',title:'Permission',detail:'Check',options:[{id:'allow',label:'Allow'}]});
+  snapshot.approvals.push(makeApproval('a1',project.id),makeApproval('a2',project.id),makeApproval('a3','dm:review'));
+  window.webContents.send('relay:changed',snapshot);
+  await click('.sidebar .nav:nth-of-type(2)');
+  await until("document.querySelectorAll('.sidebar .approval-badge').length === 2");
+  assert.deepEqual(await evaluate("Array.from(document.querySelectorAll('.sidebar .nav')).map(b=>b.querySelector('.approval-badge')?.textContent||'')"),['2','','1']);
+  assert.ok(await evaluate("document.querySelector('.sidebar .approval-badge').getAttribute('aria-label').includes('2')"));
+  snapshot.approvals.splice(0);
+  window.webContents.send('relay:changed',snapshot);
+  await until("document.querySelectorAll('.sidebar .approval-badge').length === 0");
+  console.log('approval badges and clearance passed');
   app.quit();
 }).catch(error => {console.error(error);app.exit(1);});
 app.on('will-quit',() => fs.rmSync(profile,{recursive:true,force:true}));
