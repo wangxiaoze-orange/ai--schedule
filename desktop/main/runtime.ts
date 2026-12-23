@@ -246,7 +246,7 @@ export class Runtime {
     await Promise.resolve();
     try {
       signal.throwIfAborted();
-      run.status = await this.adapter(agent.engine).run({
+      const status = await this.adapter(agent.engine).run({
         engine: agent.engine, cwd, prompt, signal,
         resume: this.store.session(run.chat, agent.id, cwd),
         session: id => this.store.setSession(run.chat, agent.id, cwd, id),
@@ -254,6 +254,7 @@ export class Runtime {
         progress: progress => { run.progress = progress; queueFlush(); },
         approve: (request, requestSignal) => this.approve(run, request, AbortSignal.any([signal, requestSignal])),
       });
+      run.status = signal.aborted ? 'cancelled' : status;
     } catch (error) {
       run.status = signal.aborted ? 'cancelled' : 'failed';
       if (!signal.aborted) run.error = error instanceof Error ? error.message : String(error);
