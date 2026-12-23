@@ -186,3 +186,40 @@ test('handoff packet preserves short and exact-limit replies and trims the instr
   assert.ok(packet.text.includes('前文已省略'));
   assert.ok(!packet.text.includes('\ude00'));
 });
+
+test('explicit handoff evidence survives reopening and is only carried when selected', async () => {
+  const directory = mkdtempSync(join(tmpdir(), 'relay-evidence-'));
+  const filename = join(directory, 'relay.sqlite');
+  const prompts: string[] = [];
+  const adapter: Adapter = {
+    async inspect() {return {account:'ready',capabilities:[]};},
+    async run(context) {prompts.push(context.prompt);context.text('Done. Tests ran.');return 'completed';},
+  };
+  let store = new Store(filename);
+  try {
+    let runtime = new Runtime(store,()=>{},()=>adapter);
+    const a = runtime.saveAgent({name:'A',role:'Plan',engine:'codex',portrait:'sage'});
+    const b = runtime.saveAgent({name:'B',role:'Implement',engine:'antigravity',portrait:'iris'});
+    const c = runtime.saveAgent({name:'C',role:'Review',engine:'codex',portrait:'sage'});
+    const chat = runtime.saveProject({name:'Test',cwd:directory,members:[a.id,b.id,c.id],leader:a.id});
+    await runtime.send({chat:chat.id,text:'Original task'}).done;
+    const aReply = store.snapshot().messages.find(m=>m.kind==='agent')!;
+    const fact = 'Windows verified; macOS untested';
+    await runtime.handoff({chat:chat.id,source:aReply.id,target:b.id,text:'Implement A',evidence:fact}).done;
+    assert.ok(prompts[1].includes('关键证据：\n'+fact));
+    const bReply = store.snapshot().messages.find(m=>m.from===b.id && m.kind==='agent')!;
+    store.close();
+    store = new Store(filename);
+    runtime = new Runtime(store,()=>{},()=>adapter);
+    assert.equal(store.get('runs', bReply.run!)?.handoffEvidence, fact);
+    await runtime.handoff({chat:chat.id,source:bReply.id,target:c.id,text:'Review B',evidence:fact}).done;
+    const packet = prompts[2].split('当前任务：\n').at(-1)!;
+    assert.ok(packet.includes('关键证据：\n'+fact));
+    assert.match(packet,/Original task/);
+    assert.match(packet,/Review B/);
+    assert.ok(!packet.includes('Implement A'));
+    await runtime.handoff({chat:chat.id,source:bReply.id,target:c.id,text:'Independent check'}).done;
+    assert.ok(!prompts[3].split('当前任务：\n').at(-1)!.includes(fact));
+    assert.throws(()=>runtime.handoff({chat:chat.id,source:bReply.id,target:c.id,text:'Check',evidence:'x'.repeat(4001)}),/4000/);
+  } finally {store.close();rmSync(directory,{recursive:true,force:true});}
+});
