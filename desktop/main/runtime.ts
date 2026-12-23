@@ -7,6 +7,7 @@ import {
   type Project, type ProjectInput, type Run, type SendInput,
 } from './contracts.ts';
 import type { Store } from './store.ts';
+import { handoffPacket } from './handoff.ts';
 
 type Running = { controller: AbortController; done: Promise<void> };
 
@@ -126,7 +127,7 @@ export class Runtime {
     const text = required(input.text, '交接说明', 12000);
     return this.launch({
       chat: input.chat, agent, cwd: directory(project.cwd), project, request: run.request,
-      text: `原始任务：\n${run.request}\n\n上一位队友的结果：\n${source.text.slice(-12000)}\n\n用户确认的交接任务：\n${text}`,
+      text: handoffPacket(run.request, source.text, text).text,
       record: {kind:'handoff', text, from: source.from, to: agent.id},
     });
   }

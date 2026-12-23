@@ -114,6 +114,21 @@ app.whenReady().then(async () => {
   assert.ok(await evaluate('document.documentElement.scrollWidth <= innerWidth'), 'Minimum width must fit');
   fs.writeFileSync(path.join(tempDir, 'relay-layout-after.png'),(await window.webContents.capturePage()).toPNG());
   console.log(JSON.stringify({openMs,checks:'engine count, grouped inventory, install guide, refresh to empty, immediate open, cache, refresh, coalescing, error retry, stale response, minimum width'}));
+  // Opening and dismissing a handoff must never launch a teammate.
+  let handoffs = 0;
+  ipcMain.handle('relay:handoff', () => {handoffs++;});
+  snapshot.runs.push({id:'completed-run',chat:project.id,agent:'lead',status:'completed',request:'原始验证任务'});
+  snapshot.messages.push({id:'long-reply',chat:project.id,kind:'agent',from:'lead',run:'completed-run',time:Date.now(),text:'被省略的证据'+ 'x'.repeat(12000)});
+  window.webContents.send('relay:changed',snapshot);
+  await until("Array.from(document.querySelectorAll('.message-actions button')).some(b=>b.textContent.includes('交接给队友'))");
+  await evaluate("Array.from(document.querySelectorAll('.message-actions button')).find(b=>b.textContent.includes('交接给队友')).click()");
+  await until("document.querySelector('dialog').textContent.includes('前文已省略')");
+  await click('dialog details summary');
+  assert.ok(await evaluate("document.querySelector('.handoff-preview').textContent.includes('原始验证任务')"));
+  assert.equal(await evaluate("document.querySelector('.handoff-preview').textContent.includes('被省略的证据')"),false);
+  await click('[aria-label="关闭对话框"]');
+  assert.equal(handoffs,0);
+  console.log('handoff preview and cancel passed');
   app.quit();
 }).catch(error => {console.error(error);app.exit(1);});
 app.on('will-quit',() => fs.rmSync(profile,{recursive:true,force:true}));

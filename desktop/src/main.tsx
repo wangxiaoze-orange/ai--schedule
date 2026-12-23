@@ -6,6 +6,7 @@ import './style.css';
 import {AgentDetails} from './AgentDetails';
 import {LocalEngines} from './LocalEngines';
 import {Modal} from './Modal';
+import {handoffPacket} from '../main/handoff';
 import {sendWithDraftGuard} from './composer-draft';
 
 declare global {interface Window {relay:RelayApi}}
@@ -78,7 +79,9 @@ function App() {
       }}/>);
   }
   function handoff(message:Message) {
-    setModal(<Handoff members={members.filter(agent => agent.id !== message.from)} onSave={async (target,text) => {
+    const sourceRun = data.runs.find(item => item.id === message.run);
+    if (!sourceRun || sourceRun.status !== 'completed') return;
+    setModal(<Handoff request={sourceRun.request} reply={message.text} members={members.filter(agent => agent.id !== message.from)} onSave={async (target,text) => {
       await api.handoff({chat:active,source:message.id,target,text});setModal(undefined);
     }}/>);
   }
@@ -203,8 +206,9 @@ function Editor({title,initialTitle,initialText,onSave}:{title:string;initialTit
   const [name,setName]=useState(initialTitle);const [detail,setDetail]=useState(initialText.slice(0,4000));
   return <Form onSubmit={()=>onSave(name,detail)}><h2>{title}</h2><label>标题<input required maxLength={120} value={name} onChange={event=>setName(event.target.value)}/></label><label>内容<textarea required rows={8} maxLength={4000} value={detail} onChange={event=>setDetail(event.target.value)}/></label></Form>;
 }
-function Handoff({members,onSave}:{members:Agent[];onSave:(target:string,text:string)=>Promise<void>}) {
+function Handoff({members,request,reply,onSave}:{members:Agent[];request:string;reply:string;onSave:(target:string,text:string)=>Promise<void>}) {
   const [target,setTarget]=useState(members[0]?.id??'');const [text,setText]=useState('');
-  return <Form onSubmit={()=>onSave(target,text)}><h2>交接给队友</h2><p className="muted">原始任务和上一位队友的结果将一同传递。</p><label>收件人<select value={target} onChange={event=>setTarget(event.target.value)}>{members.map(agent=><option key={agent.id} value={agent.id}>{label(agent)}</option>)}</select></label><label>交接任务<textarea required value={text} onChange={event=>setText(event.target.value)}/></label></Form>;
+  const packet = handoffPacket(request,reply,text);
+  return <Form onSubmit={()=>onSave(target,text)}><h2>交接给队友</h2><p className="muted">确认后发送交接内容；队友还可能读取项目记忆和近期群聊。</p><label>收件人<select value={target} onChange={event=>setTarget(event.target.value)}>{members.map(agent=><option key={agent.id} value={agent.id}>{label(agent)}</option>)}</select></label><label>交接任务<textarea required maxLength={12000} value={text} onChange={event=>setText(event.target.value)}/></label>{packet.truncated && <p role="status" className="failure">上一条回复过长，前文已省略；请在交接任务中补充关键证据。</p>}<details><summary>预览实际交接内容</summary><pre className="handoff-preview">{packet.text}</pre></details></Form>;
 }
 createRoot(document.getElementById('root')!).render(<App/>);
