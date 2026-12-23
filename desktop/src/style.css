@@ -255,3 +255,5 @@ header > button:hover { background: #ecf2e7; }
 }
 
 .handoff-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;}
+
+.sidebar .nav > .approval-badge {margin-left:auto;flex-shrink:0;min-width:24px;max-width:64px;padding:3px 6px;border-radius:12px;background:#ffedbd;color:#705016;font-weight:600;text-align:center;}

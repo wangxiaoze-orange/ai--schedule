@@ -16,6 +16,9 @@ const label = (agent?:Agent) => agent ? agent.name + '（' + engineNames[agent.e
 function Avatar({agent}:{agent?:Agent}) {
   return agent ? <img className="avatar" src={'./portraits/'+agent.portrait+'.svg'} alt=""/> : <span className="avatar group"><Users size={21}/></span>;
 }
+function ApprovalBadge({count}:{count:number}) {
+  return count > 0 ? <span className="approval-badge" role="img" aria-label={count+' 项待审批'} title={count+' 项待审批'}>{count}</span> : null;
+}
 function App() {
   const [data,setData] = useState(empty);
   const [active,setActive] = useState(() => localStorage.getItem('relay-active') ?? '');
@@ -37,6 +40,8 @@ function App() {
   const dm = data.agents.find(agent => 'dm:'+agent.id === active);
   const members = project ? data.agents.filter(agent => project.members.includes(agent.id)) : dm ? [dm] : [];
   const messages = data.messages.filter(message => message.chat === active);
+  const approvalCounts = new Map<string,number>();
+  for (const approval of data.approvals) approvalCounts.set(approval.chat,(approvalCounts.get(approval.chat) ?? 0)+1);
   const run = data.runs.filter(item => item.chat === active).at(-1);
   const busy = run?.status === 'running';
   const cwd = project?.cwd ?? paths[active];
@@ -105,9 +110,9 @@ function App() {
       <button className="primary wide" onClick={() => editAgent()}><Plus size={17}/>新队友</button>
       <div className="sidebar-nav">
       <div className="section-head"><span>项目群</span><button aria-label="新建项目群" onClick={() => editProject()}><Plus size={16}/></button></div>
-      {data.projects.map(item => <button key={item.id} className={'nav '+(active===item.id?'selected':'')} onClick={() => select(item.id)}><Avatar/><span>{item.name}<small>{item.members.length} 位队友</small></span></button>)}
+      {data.projects.map(item => <button key={item.id} className={'nav '+(active===item.id?'selected':'')} onClick={() => select(item.id)}><Avatar/><span>{item.name}<small>{item.members.length} 位队友</small></span><ApprovalBadge count={approvalCounts.get(item.id) ?? 0}/></button>)}
       <div className="section-head"><span>队友</span></div>
-      {data.agents.map(agent => <button key={agent.id} className={'nav '+(active==='dm:'+agent.id?'selected':'')} onClick={() => select('dm:'+agent.id)}><Avatar agent={agent}/><span>{agent.name}<small>{engineNames[agent.engine]}</small></span></button>)}
+      {data.agents.map(agent => <button key={agent.id} className={'nav '+(active==='dm:'+agent.id?'selected':'')} onClick={() => select('dm:'+agent.id)}><Avatar agent={agent}/><span>{agent.name}<small>{engineNames[agent.engine]}</small></span><ApprovalBadge count={approvalCounts.get('dm:'+agent.id) ?? 0}/></button>)}
       </div>
       <LocalEngines api={api}/>
     </aside>
