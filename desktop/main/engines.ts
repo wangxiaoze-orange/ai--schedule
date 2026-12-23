@@ -48,15 +48,18 @@ function searchDirectories() {
 export function launchCommand(engine: Engine, dirs = searchDirectories()): {path: string; args: string[]} | undefined {
   for (const candidate of launches[engine]) {
     for (const dir of dirs.filter(path => isAbsolute(path))) {
-      const path = join(dir, candidate.command);
-      try {
-        accessSync(path, constants.X_OK);
-        if (!statSync(path).isFile()) continue;
-        // Never execute a generic PATH program called "agent" to discover its identity.
-        if (engine === 'cursor' && candidate.command === 'agent' &&
-            !/\/(?:cursor-agent|cursor-agent\/versions\/[^/]+\/(?:agent|cursor-agent))$/.test(realpathSync(path))) continue;
-        return {path, args: candidate.args};
-      } catch {}
+      const names = process.platform === 'win32' ? [`${candidate.command}.exe`, candidate.command] : [candidate.command];
+      for (const name of names) {
+        const path = join(dir, name);
+        try {
+          accessSync(path, constants.X_OK);
+          if (!statSync(path).isFile()) continue;
+          // Never execute a generic PATH program called "agent" to discover its identity.
+          if (engine === 'cursor' && candidate.command === 'agent' &&
+              !/\/(?:cursor-agent|cursor-agent\/versions\/[^/]+\/(?:agent|cursor-agent))$/.test(realpathSync(path))) continue;
+          return {path, args: candidate.args};
+        } catch {}
+      }
     }
   }
 }
