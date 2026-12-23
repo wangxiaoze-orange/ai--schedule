@@ -253,3 +253,5 @@ header > button:hover { background: #ecf2e7; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+.handoff-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-height:220px;overflow:auto;}

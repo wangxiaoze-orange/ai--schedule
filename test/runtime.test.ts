@@ -6,6 +6,7 @@ import { test } from 'node:test';
 import type { Adapter, Engine } from '../desktop/main/contracts.ts';
 import { Store } from '../desktop/main/store.ts';
 import { Runtime } from '../desktop/main/runtime.ts';
+import { handoffPacket } from '../desktop/main/handoff.ts';
 
 test('a project handoff uses the same directory and resumes the recipient after reopening SQLite', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'relay-test-'));
@@ -147,4 +148,41 @@ test('a late completed reply keeps an already cancelled run cancelled', async ()
     assert.equal(store.snapshot().runs[0].status, 'cancelled');
     assert.ok(store.snapshot().messages.some(message => message.text === 'partial output'));
   } finally {store.close();}
+});
+
+test('handoff explicitly marks omitted reply text and preserves the Unicode boundary', async () => {
+  const store = new Store(':memory:');
+  const prompts: string[] = [];
+  const results = ['evidence at start\n😀' + 'x'.repeat(11999), 'done'];
+  const adapter: Adapter = {
+    async inspect() {return {account:'ready',capabilities:[]};},
+    async run(context) {prompts.push(context.prompt); context.text(results[prompts.length-1]); return 'completed';},
+  };
+  try {
+    const runtime = new Runtime(store,()=>{},()=>adapter);
+    const lead = runtime.saveAgent({name:'Lead',role:'Plan',engine:'codex',portrait:'sage'});
+    const reviewer = runtime.saveAgent({name:'Review',role:'Review',engine:'antigravity',portrait:'iris'});
+    const project = runtime.saveProject({name:'Test',cwd:tmpdir(),members:[lead.id,reviewer.id],leader:lead.id});
+    await runtime.send({chat:project.id,text:'Original request'}).done;
+    const answer = store.snapshot().messages.find(message=>message.kind==='agent')!;
+    await runtime.handoff({chat:project.id,source:answer.id,target:reviewer.id,text:'Verify the evidence'}).done;
+    const packet = prompts[1].split('当前任务：\n').at(-1)!;
+    assert.ok(packet.includes('前文已省略'));
+    assert.ok(packet.includes('Original request'));
+    assert.ok(packet.includes('Verify the evidence'));
+    assert.ok(!packet.includes('evidence at start'));
+    assert.ok(!packet.includes('\ude00'));
+  } finally {store.close();}
+});
+
+test('handoff packet preserves short and exact-limit replies and trims the instruction', () => {
+  for (const reply of ['short result', 'x'.repeat(12000)]) {
+    const packet = handoffPacket('request', reply, '  check  ');
+    assert.equal(packet.truncated, false);
+    assert.equal(packet.text, `原始任务：\nrequest\n\n上一位队友的结果：\n${reply}\n\n用户确认的交接任务：\ncheck`);
+  }
+  const packet = handoffPacket('request', '😀' + 'x'.repeat(11999), 'check');
+  assert.equal(packet.truncated, true);
+  assert.ok(packet.text.includes('前文已省略'));
+  assert.ok(!packet.text.includes('\ude00'));
 });
